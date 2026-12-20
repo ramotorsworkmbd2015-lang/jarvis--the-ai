@@ -128,7 +128,7 @@ form {
 <input
   id="key"
   type="password"
-  placeholder="Enter NEW OpenAI API Key"
+  placeholder="Enter Gemini API Key"
   autocomplete="off"
 >
 
@@ -164,7 +164,7 @@ form {
 
 <button id="clear">Clear Chat</button>
 
-<p>API key और सवाल Cloudflare Worker के जरिए OpenAI को भेजे जाते हैं।</p>
+<p>API key aur sawaal Cloudflare Worker ke zariye Gemini API ko bheje jaate hain.</p>
 
 </main>
 
@@ -294,7 +294,7 @@ if (rec) {
     }
 
     if (!$("key").value.trim()) {
-      $("status").textContent = "Enter your API key first.";
+      $("status").textContent = "Enter your Gemini API key first.";
       return;
     }
 
@@ -358,7 +358,7 @@ async function ask(raw) {
 
   if (!key) {
     stop();
-    $("status").textContent = "Enter your API key first.";
+    $("status").textContent = "Enter your Gemini API key first.";
     return;
   }
 
@@ -466,7 +466,7 @@ $("voice").onchange = () => {
   }
 };
 
-log("Namaste! Enter your new API key to begin.", "JARVIS");
+log("Namaste! Enter your Gemini API key to begin.", "JARVIS");
 </script>
 
 </body>
@@ -518,50 +518,56 @@ export default {
         );
       }
 
-      const response = await fetch(
-        "https://api.openai.com/v1/responses",
-        {
-          method: "POST",
-          headers: {
-            "Authorization": "Bearer " + key.trim(),
-            "Content-Type": "application/json"
+      const contents = messages.map(m => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }]
+      }));
+
+      const model = "gemini-2.5-flash";
+      const endpoint =
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key.trim()
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [
+              {
+                text:
+                  "You are JARVIS, a helpful voice assistant. " +
+                  "Reply in the user's language, including Hindi " +
+                  "and English. Keep answers clear."
+              }
+            ]
           },
-          body: JSON.stringify({
-            model: "gpt-4o-mini",
-            instructions:
-              "You are JARVIS, a helpful voice assistant. " +
-              "Reply in the user's language, including Hindi " +
-              "and English. Keep answers clear.",
-            input: messages,
-            max_output_tokens: 600,
-            store: false
-          })
-        }
-      );
+          contents,
+          generationConfig: {
+            maxOutputTokens: 600
+          }
+        })
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
+        const apiMsg = data?.error?.message || "Check your Gemini API key.";
         return Response.json(
           {
-            error: "OpenAI API error: " + response.status +
-              ". Check your key and API billing."
+            error: `Gemini API error (${response.status}): ${apiMsg}`
           },
           { status: 502 }
         );
       }
 
-      let reply = "";
-
-      for (const item of data.output || []) {
-        for (const part of item.content || []) {
-          if (part.type === "output_text") {
-            reply += part.text;
-          } else if (part.type === "refusal") {
-            reply += part.refusal;
-          }
-        }
-      }
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const reply = parts
+        .map(p => (typeof p?.text === "string" ? p.text : ""))
+        .join("")
+        .trim();
 
       return Response.json({
         reply: reply || "No response received."
